@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ft53-ai-risk
+  labels: { app.kubernetes.io/managed-by: terraform }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ft53-risk-dashboard
+  namespace: ft53-ai-risk
+  labels: { app: ft53-risk-dashboard, version: v1.0.0, tier: frontend }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: ft53-risk-dashboard }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels: { app: ft53-risk-dashboard, version: v1.0.0 }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port:   "8501"
+    spec:
+      containers:
+        - name: dashboard
+          image: ECR_REGISTRY/ft53-risk-dashboard:latest
+          ports: [{ containerPort: 8501, name: http }]
+          env:
+            - { name: ENVIRONMENT, value: production }
+            - { name: LOG_LEVEL,   value: INFO }
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits:   { cpu: 2000m, memory: 4Gi }
+          readinessProbe:
+            httpGet: { path: /, port: 8501 }
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: 8501 }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ft53-risk-dashboard
+  namespace: ft53-ai-risk
+spec:
+  selector: { app: ft53-risk-dashboard }
+  ports: [{ port: 80, targetPort: 8501, name: http }]
+  type: LoadBalancer
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ft53-risk-dashboard-hpa
+  namespace: ft53-ai-risk
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ft53-risk-dashboard
+  minReplicas: 2
+  maxReplicas: 20
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+    - type: Resource
+      resource:
+        name: memory
+        target: { type: Utilization, averageUtilization: 80 }
